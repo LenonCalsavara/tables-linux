@@ -9,10 +9,10 @@ case "$arch" in
   *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
 cargo build --locked --release --bin tables
-work=$(mktemp -d)
+mkdir -p dist
+work=$(mktemp -d dist/.build.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 root=$work/AppDir
-mkdir -p dist
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/tables" "$root/usr/bin/tables"
 strip "$root/usr/bin/tables"
 desktop-file-validate packaging/linux/app.tables.desktop
@@ -34,7 +34,7 @@ Depends: libc6 (>= $glibc), libgcc-s1, libxkbcommon0, libvulkan1, libwayland-cli
 Recommends: xdg-utils, xdg-desktop-portal, mesa-vulkan-drivers
 Description: Minimal desktop spreadsheet for Linux (unofficial port)
 CONTROL
-dpkg-deb --root-owner-group -Zxz -z4 --build "$root" "dist/$deb"
+dpkg-deb --root-owner-group -Zxz -z4 --build "$root" "$work/$deb"
 mv "$root/DEBIAN" "$work/control"
 ln -s usr/bin/tables "$root/AppRun"
 ln -s usr/share/applications/app.tables.desktop "$root/app.tables.desktop"
@@ -46,6 +46,7 @@ if [[ -z ${APPIMAGE_RUNTIME:-} ]]; then
 fi
 echo "$digest  $runtime" | sha256sum -c -
 mksquashfs "$root" "$work/app.squashfs" -noappend -all-root -comp gzip -quiet
-cat "$runtime" "$work/app.squashfs" > "dist/$app"
-chmod 755 "dist/$app"
+cat "$runtime" "$work/app.squashfs" > "$work/$app"
+chmod 755 "$work/$app"
+mv -f "$work/$deb" "$work/$app" dist/
 (cd dist && sha256sum "$app" "$deb" > "SHA256SUMS-$arch")

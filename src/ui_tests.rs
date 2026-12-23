@@ -825,3 +825,26 @@ fn a_press_connects_an_installed_app_and_another_disconnects_it() {
     assert!(!std::fs::read_to_string(&kept).unwrap().contains("Tables"));
     std::fs::remove_dir_all(&home).ok();
 }
+
+#[test]
+fn formatting_buttons_clear_the_window_controls() {
+    for width in [720.0, 1180.0] {
+        let app = crate::build(|| App::with(Prefs::memory()));
+        let mut rt = app.headless_runtime((width, 760.0), Env::new(true, 1.0));
+        let mut chrome = rt.chrome_insets();
+        chrome.leading = 0.0;
+        chrome.trailing = 112.0;
+        rt.set_chrome_insets(chrome);
+        let mut w = Window { rt };
+        w.frames(4);
+        for _ in 0..2 {
+            let (x, y) = w.rt.find("more").unwrap();
+            assert!(x + 14.0 <= width);
+            assert!(x + 14.0 <= width - chrome.trailing || y - 14.0 >= crate::ui::BAR_H);
+            let (total, _) = w.rt.find("total").unwrap();
+            assert!(total + 28.0 <= x);
+            w.cmd('\\');
+            w.frames(30);
+        }
+    }
+}

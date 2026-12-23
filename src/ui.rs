@@ -38,7 +38,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         ..MenuMetrics::kit(&kit)
     });
     let hair = if cx.env().scale >= 1.5 { 0.5 } else { 1.0 };
-    let lights = cx.titlebar_inset();
+    let chrome = cx.chrome_insets();
+    let lights = chrome.leading;
+    let (leading, width) = if app.sidebar {
+        (0.0, cx.window_width() - SIDEBAR_W)
+    } else {
+        (lights, cx.window_width())
+    };
 
     let main = col()
         .key("main")
@@ -46,7 +52,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .min_w(0.0)
         .h_full()
         .fill(t.bg)
-        .child(toolbar(app, &t, if app.sidebar { 0.0 } else { lights }))
+        .child(toolbar(app, &t, leading, chrome.trailing, width))
         .child(formula_bar(app, &t, hair))
         .child(grid::view(app, &t, &kit, hair));
     let mut root = row()
@@ -731,7 +737,7 @@ fn when(ms: i64, today: f64) -> String {
 
 // The toolbar
 
-fn toolbar(app: &App, t: &Theme, lights: f32) -> El {
+fn toolbar(app: &App, t: &Theme, lights: f32, trailing: f32, width: f32) -> El {
     let style = app.style();
     let computed = app.calc.values().get(&app.sel().active);
     let align = style.align.or(computed.map(|c| match c.value {
@@ -829,17 +835,30 @@ fn toolbar(app: &App, t: &Theme, lights: f32) -> El {
             })
     };
     let gap = || el().w(10.0);
-    row()
-        .key("toolbar")
-        .role("toolbar")
-        .label("Formatting")
-        .w_full()
+    // Leave both edges clear of window controls, even when the desktop changes their layout.
+    let title = row()
         .h(BAR_H)
         .items_center()
         .pl(if lights > 0.0 { lights + 8.0 } else { 12.0 })
-        .pr(12.0)
         .window_drag()
-        .child(left)
+        .child(left);
+    // Allow room for the format picker, nine buttons, gaps and an editable title.
+    let bar = if width - lights - trailing < 540.0 {
+        col()
+            .items_center()
+            .pb(8.0)
+            .child(title.w_full().pr(trailing + 12.0))
+    } else {
+        row()
+            .items_center()
+            .pr(trailing + 12.0)
+            .window_drag()
+            .child(title.grow(1.0).min_w(0.0))
+    };
+    bar.key("toolbar")
+        .role("toolbar")
+        .label("Formatting")
+        .w_full()
         .child(
             // These follow the selection, so they change with it rather than after it.
             row()
