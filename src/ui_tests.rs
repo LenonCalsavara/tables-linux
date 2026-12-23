@@ -848,3 +848,99 @@ fn formatting_buttons_clear_the_window_controls() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn excel_round_trip_through_drop_and_agent() {
+    use rust_xlsxwriter::{Format, Formula, Workbook};
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("entrada.XLSX");
+    let dest = dir.path().join("saida.xlsx");
+    let mut book = Workbook::new();
+    let ws = book.add_worksheet();
+    ws.set_name("Orçamento").unwrap();
+    ws.write_number(1, 1, 4.5).unwrap();
+    ws.write_number_with_format(
+        1,
+        2,
+        0.25,
+        &Format::new()
+            .set_bold()
+            .set_italic()
+            .set_num_format("0.00%"),
+    )
+    .unwrap();
+    ws.write_formula(2, 1, "=SUM(B2:B2)*2").unwrap();
+    ws.write_string(3, 1, "00042").unwrap();
+    ws.write_string(4, 1, "=1+2").unwrap();
+    ws.write_boolean(5, 1, true).unwrap();
+    ws.write_number_with_format(6, 1, 45678.0, &Format::new().set_num_format("yyyy-mm-dd"))
+        .unwrap();
+    let ws = book.add_worksheet();
+    ws.set_name("Resumo").unwrap();
+    ws.write_formula(0, 0, Formula::new("='Orçamento'!B3").set_result("9"))
+        .unwrap();
+    book.add_worksheet().set_name("Empty").unwrap();
+    book.save(&src).unwrap();
+
+    let mut w = Window::open();
+    w.rt.drop_files(vec![src.clone()], Some((420.0, 330.0)));
+    w.frames(3);
+    assert_eq!(w.rt.state.doc().title, "Orçamento");
+    assert_eq!(w.input("A1"), "");
+    assert_eq!(w.input("B3"), "=SUM(B2:B2)*2");
+    assert_eq!(
+        w.rt.state.calc.value(pos("B3")),
+        crate::engine::Value::Num(9.0)
+    );
+    let imported = w.agent("import_xlsx", json!({"path":src})).unwrap();
+    assert!(imported["warning"].as_str().unwrap().contains("1 replaced"));
+    let ids = &imported["tables"];
+    assert_eq!(ids.as_array().unwrap().len(), 3);
+    assert!(uuid::Uuid::parse_str(ids[0].as_str().unwrap()).is_ok());
+    let args = json!({"path":dest,"tables":ids});
+    w.agent("export_xlsx", args.clone()).unwrap();
+    let bytes = std::fs::read(&dest).unwrap();
+    assert!(w.agent("export_xlsx", args).is_err());
+    assert_eq!(bytes, std::fs::read(&dest).unwrap());
+    let out = crate::excel::read(&dest).unwrap();
+    let sheet = &out.sheets[0].1;
+    assert_eq!(sheet.input(pos("B3")), "=SUM(B2:B2)*2");
+    let style = sheet.style(pos("C2"));
+    assert!(style.bold && style.italic);
+    assert_eq!(style.format, crate::engine::Format::Percent);
+    assert_eq!(style.decimals, Some(2));
+    assert_eq!(sheet.input(pos("B4")), "00042");
+    assert_eq!(sheet.input(pos("B5")), "=1+2");
+    assert!(!sheet.cell(pos("B5")).unwrap().is_formula());
+    assert_eq!(sheet.input(pos("B6")), "true");
+    assert_eq!(sheet.input(pos("B7")), "45678");
+    assert_eq!(sheet.style(pos("B7")).format, crate::engine::Format::Date);
+    assert_eq!(out.sheets[1].1.input(pos("A1")), "9");
+    assert_eq!(out.sheets[2].0, "Empty");
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_excel_import_never_adds_partial_tables() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.xlsx");
+    let mut w = Window::open();
+    let count = w.rt.state.docs.len();
+    std::fs::write(&path, b"not a workbook").unwrap();
+    assert!(w.agent("import_xlsx", json!({"path":path})).is_err());
+    let mut book = rust_xlsxwriter::Workbook::new();
+    book.add_worksheet().write_number(0, 0, 1.0).unwrap();
+    book.add_worksheet()
+        .write_number(crate::engine::refs::MAX_ROWS, 0, 2.0)
+        .unwrap();
+    book.save(&path).unwrap();
+    assert!(
+        w.agent("import_xlsx", json!({"path":path}))
+            .unwrap_err()
+            .contains("exceeds")
+    );
+    assert_eq!(w.rt.state.docs.len(), count);
+}

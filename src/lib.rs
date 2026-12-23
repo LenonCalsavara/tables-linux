@@ -10,6 +10,8 @@ mod app;
 mod connect;
 mod edit;
 mod engine;
+#[cfg(not(target_arch = "wasm32"))]
+mod excel;
 mod grid;
 #[cfg(unix)]
 mod mcp;
@@ -84,7 +86,8 @@ fn menus() -> Vec<MenuItem<App>> {
     }
     let items = vec![
         item!("File", "New Table", "new", "cmd+n"),
-        item!("File", "Import CSV…", "import", "cmd+o"),
+        item!("File", "Import Excel or CSV…", "import", "cmd+o"),
+        item!("File", "Export Excel…", "export-xlsx"),
         item!("File", "Export CSV…", "export", "cmd+shift+e"),
         MenuItem::separator().menu("File"),
         item!("File", "Keep Tables in Folder…", "folder"),
@@ -131,12 +134,27 @@ fn menus() -> Vec<MenuItem<App>> {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
+    #[cfg(target_os = "linux")]
+    let paths: Vec<_> = std::env::args_os()
+        .skip(1)
+        .filter(|p| !p.to_string_lossy().starts_with('-'))
+        .filter_map(|p| std::path::absolute(p).ok())
+        .collect();
+    #[cfg(target_os = "linux")]
+    if !paths.is_empty() && mcp::open_existing(&paths) {
+        return;
+    }
     let app = build(App::launch);
     #[cfg(not(target_arch = "wasm32"))]
     let app = {
         let handle = app.handle();
         app.on_ready(move |_| {
             sync::start(handle.clone());
+            #[cfg(target_os = "linux")]
+            if !paths.is_empty() {
+                let files = paths.clone();
+                handle.update(move |app, tx| app.open_paths(&files, tx));
+            }
             #[cfg(unix)]
             {
                 mcp::listen(handle.clone());
@@ -149,7 +167,7 @@ pub fn start() {
     };
     #[cfg(unix)]
     let app = {
-        if std::env::args().any(|a| a == mcp::BEHIND) {
+        if std::env::args_os().any(|a| a == mcp::BEHIND) {
             app.open_inactive()
         } else {
             app

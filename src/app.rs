@@ -343,12 +343,17 @@ impl App {
     /// Puts a new table at the top of the list, leaving the open one on screen.
     pub fn add_doc(&mut self, title: &str, sheet: Sheet) {
         let now = now_ms();
-        let mut id = now;
-        while self.docs.iter().any(|d| d.id == id.to_string()) {
-            id += 1;
-        }
-        self.docs
-            .insert(0, Doc::new(id.to_string(), title.into(), now, sheet));
+        #[cfg(not(target_arch = "wasm32"))]
+        let id = uuid::Uuid::new_v4().to_string();
+        #[cfg(target_arch = "wasm32")]
+        let id = {
+            let mut id = now;
+            while self.docs.iter().any(|d| d.id == id.to_string()) {
+                id += 1;
+            }
+            id.to_string()
+        };
+        self.docs.insert(0, Doc::new(id, title.into(), now, sheet));
         self.open += 1;
     }
 

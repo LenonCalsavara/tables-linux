@@ -76,6 +76,20 @@ pub fn tools() -> Vec<Json> {
     };
     vec![
         tool(
+            "import_xlsx",
+            "Import every worksheet from an absolute local .xlsx path into new tables. Returns table IDs in sheet order and any formula warnings.",
+            false,
+            &["path"],
+            json!({"path":{"type":"string"}}),
+        ),
+        tool(
+            "export_xlsx",
+            "Export table IDs in order to a new local .xlsx file. Requires an absolute path and never overwrites an existing file.",
+            false,
+            &["path", "tables"],
+            json!({"path":{"type":"string"},"tables":{"type":"array","items":table,"minItems":1,"uniqueItems":true}}),
+        ),
+        tool(
             "list_tables",
             "List every table's id and name, most recently edited first, and which one is on screen.",
             true,
@@ -284,6 +298,28 @@ struct Open {
 /// Runs one tool.
 pub fn call(app: &mut App, tool: &str, args: Json, tx: &mut Tx) -> Reply {
     match tool {
+        "import_xlsx" | "export_xlsx" => {
+            let path = std::path::PathBuf::from(args["path"].as_str().ok_or("Missing path")?);
+            if !path.is_absolute() || !crate::excel::is_xlsx(&path) {
+                return Err("An absolute .xlsx path is required.".into());
+            }
+            if tool == "import_xlsx" {
+                not_typing(app, app.open)?;
+                let book = crate::excel::read(&path)?;
+                let warning = book.warning();
+                let ids = book.insert(app, tx);
+                return Ok(json!({"tables":ids,"warning":warning}));
+            }
+            let ids: Vec<String> = from(args["tables"].clone())?;
+            let mut docs = Vec::new();
+            for id in ids {
+                let i = find(app, &id)?;
+                not_typing(app, i)?;
+                docs.push(&app.docs[i]);
+            }
+            crate::excel::write(&path, &docs, false)?;
+            Ok(json!({"path":path,"sheets":docs.len()}))
+        }
         "list_tables" => Ok(list(app)),
         "read_table" => read(app, from(args)?),
         "create_table" => create(app, from(args)?, tx),

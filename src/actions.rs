@@ -222,6 +222,8 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             "export" => self.export(tx),
             #[cfg(not(target_arch = "wasm32"))]
+            "export-xlsx" => self.export_excel(tx),
+            #[cfg(not(target_arch = "wasm32"))]
             "folder" => self.pick_place(id, tx),
             "duplicate" => {
                 let id = self.doc().id.clone();
@@ -483,35 +485,102 @@ impl App {
     #[cfg(not(target_arch = "wasm32"))]
     fn import(&mut self, tx: &mut Tx) {
         let options = rune::FileDialogOptions {
-            title: "Import CSV".into(),
+            title: "Import Excel or CSV".into(),
             filters: vec![(
                 "Tables".into(),
-                vec!["csv".into(), "tsv".into(), "txt".into()],
+                vec!["xlsx".into(), "csv".into(), "tsv".into(), "txt".into()],
             )],
             ..Default::default()
         };
         tx.open_file(options, |s: &mut Self, picked, tx| {
             let Ok(Some(path)) = picked else { return };
-            let Ok(text) = std::fs::read(&path) else {
+            s.open_paths(&[path], tx);
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_paths(&mut self, paths: &[std::path::PathBuf], tx: &mut Tx) {
+        for path in paths.iter().rev() {
+            if let Err(e) = self.import_path(path, tx) {
+                rune::MessageDialog::new("Couldn’t import spreadsheet")
+                    .detail(format!("{} — {e}", path.display()))
+                    .show();
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn import_path(&mut self, path: &std::path::Path, tx: &mut Tx) -> Result<(), String> {
+        if crate::excel::is_xlsx(path) {
+            let book = crate::excel::read(path)?;
+            let warning = book.warning();
+            book.insert(self, tx);
+            if let Some(warning) = warning {
+                rune::MessageDialog::new("Workbook imported with changes")
+                    .detail(warning)
+                    .show();
+            }
+            return Ok(());
+        }
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        let sep = match ext.as_str() {
+            "csv" => ',',
+            "tsv" | "txt" => '\t',
+            _ => return Err("Supported files: XLSX, CSV, TSV and TXT.".into()),
+        };
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let mut sheet = crate::engine::Sheet::default();
+        for (r, row) in delimited::read(&String::from_utf8_lossy(&bytes), sep)
+            .iter()
+            .enumerate()
+        {
+            for (c, input) in row.iter().enumerate().filter(|(_, i)| !i.is_empty()) {
+                sheet.enter(Pos::new(c as u32, r as u32), input);
+            }
+        }
+        sheet.header = true;
+        self.new_doc(
+            &path.file_stem().unwrap_or_default().to_string_lossy(),
+            sheet,
+            tx,
+        );
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn export_excel(&mut self, tx: &mut Tx) {
+        let doc = self.doc();
+        let name = if doc.title.is_empty() {
+            "Untitled"
+        } else {
+            &doc.title
+        };
+        let options = rune::FileDialogOptions {
+            title: "Export Excel".into(),
+            file_name: Some(format!("{}.xlsx", name.replace(['/', ':'], "-"))),
+            filters: vec![("Excel".into(), vec!["xlsx".into()])],
+            ..Default::default()
+        };
+        let id = doc.id.clone();
+        tx.save_file(options, move |s: &mut Self, picked, _| {
+            let Ok(Some(path)) = picked else { return };
+            let Some(doc) = s.docs.iter().find(|d| d.id == id) else {
                 return;
             };
-            let text = String::from_utf8_lossy(&text);
-            let sep = if path.extension().is_some_and(|e| e == "csv") {
-                ','
+            let (path, overwrite) = if path.extension().is_none() {
+                (path.with_extension("xlsx"), false)
             } else {
-                '\t'
+                (path, true)
             };
-            let mut sheet = crate::engine::Sheet::default();
-            for (r, row) in delimited::read(&text, sep).iter().enumerate() {
-                for (c, input) in row.iter().enumerate().filter(|(_, i)| !i.is_empty()) {
-                    sheet.enter(Pos::new(c as u32, r as u32), input);
-                }
+            if let Err(e) = crate::excel::write(&path, &[doc], overwrite) {
+                rune::MessageDialog::new("Couldn’t export Excel")
+                    .detail(e)
+                    .show();
             }
-            sheet.header = true;
-            let title = path
-                .file_stem()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            s.new_doc(&title, sheet, tx);
         });
     }
 
@@ -646,7 +715,8 @@ pub fn more_menu(app: &App) -> PopupMenu {
     let m = add_sorts(m, app).separator();
     #[cfg(not(target_arch = "wasm32"))]
     let m = m
-        .item(PopupItem::new("import", "Import CSV…"))
+        .item(PopupItem::new("import", "Import Excel or CSV…"))
+        .item(PopupItem::new("export-xlsx", "Export Excel…"))
         .item(PopupItem::new("export", "Export CSV…"));
     m.item(PopupItem::new("copy-csv", "Copy Table as CSV"))
         .separator()

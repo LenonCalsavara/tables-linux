@@ -10,14 +10,22 @@ An unofficial Linux port of [Tables by Taylor Otwell](https://github.com/tayloro
 
 ## Run locally
 
-Use a Linux desktop with Vulkan support, Wayland or X11, Rust 1.99.1 and a C linker. A desktop portal provides file dialogs. The app supports formulas, formatting, CSV import and export, undo and recently deleted tables.
+Use a Linux desktop with Vulkan support, Wayland or X11, Rust 1.99.1 and a C linker. A desktop portal provides file dialogs. The app supports formulas, formatting, Excel and CSV import and export, undo and recently deleted tables.
 
 ```sh
 cargo test --locked
 cargo run --release --locked
 ```
 
-Use Ctrl+O to import CSV, Ctrl+Shift+E to export and Ctrl+Z to undo. Select a folder in the sidebar for file sync. Tables detects common folders such as Dropbox and Nextcloud. Use a separate sync client to transfer files between machines. Local settings follow XDG_CONFIG_HOME and default to ~/.config/app.tables.
+Use Ctrl+O to import XLSX, CSV, TSV or TXT, Ctrl+Shift+E to export CSV and Ctrl+Z to undo. Select a folder in the sidebar for file sync. Tables detects common folders such as Dropbox and Nextcloud. Use a separate sync client to transfer files between machines. Local settings follow XDG_CONFIG_HOME and default to ~/.config/app.tables.
+
+## Excel workbooks
+
+Open an `.xlsx` file with Ctrl+O, drop it onto the window, or run `tables "/path/to/workbook.xlsx"`. The Debian package also registers Tables in the file manager’s **Open With** menu. Opening a file again imports another copy.
+
+Each worksheet, including hidden worksheets, becomes an independent table. Editing the table leaves the original file unchanged. Use **⋯ → Export Excel…** to save the current table as a new workbook. Use MCP to combine several tables into one file.
+
+Supported formulas recalculate in Tables. For unsupported formulas, including references between sheets, Tables imports the cached result when present. That result may be outdated. Without a cached result the formula is kept as plain text. A warning reports both counts. Keep the original for charts, merged cells, conditional formatting and other Excel-specific features. The import supports basic formatting and rejects workbooks with populated cells beyond 100,000 rows or 702 columns. Legacy .xls and macro-enabled .xlsm files are unsupported.
 
 ## Build local packages
 
@@ -40,7 +48,14 @@ sudo apt install ./dist/tables-linux_0.1.3-1_amd64.deb
 
 ## Connect an agent
 
-Connected clients can read and modify tables. The sidebar offers Codex when its config.toml exists in CODEX_HOME or ~/.codex. Alternatively, after installing the Debian package, run one of these commands. For AppImage use its permanent absolute path in place of the executable /usr/bin/tables.
+Only connect trusted clients. They can read and modify tables, import accessible local XLSX files, and write new XLSX files wherever the application has permission.
+
+- `import_xlsx` accepts `{"path":"/absolute/input.xlsx"}` and returns `tables` (IDs in worksheet order) and an optional warning.
+- `export_xlsx` accepts `{"path":"/absolute/output.xlsx","tables":["first-id","second-id"]}`. The destination must be new. Use the IDs from import or `list_tables`.
+
+Restart the client after upgrading Tables to refresh the tool list.
+
+The sidebar offers Codex when its config.toml exists in CODEX_HOME or ~/.codex. Alternatively, after installing the Debian package, run one of these commands. For AppImage use its permanent absolute path in place of the executable /usr/bin/tables.
 
 ```sh
 codex mcp add tables -- /usr/bin/tables mcp

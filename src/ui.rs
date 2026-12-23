@@ -60,6 +60,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .fill(t.bg)
         .on_paste(|s: &mut App, text: &str, tx: &mut Tx| s.paste(text, tx));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        root = root.on_drop_files(|s: &mut App, paths, tx| s.open_paths(paths, tx));
+    }
     if app.sidebar {
         root = root.child(sidebar(app, &t, &kit, hair, lights));
     }

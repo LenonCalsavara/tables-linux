@@ -63,12 +63,30 @@ fn accept(app: &AppHandle<App>) -> io::Result<()> {
     Ok(())
 }
 
+/// Route desktop file opens to the process that owns the current library.
+#[cfg(target_os = "linux")]
+pub fn open_existing(paths: &[PathBuf]) -> bool {
+    let Some(mut stream) = socket().and_then(|p| UnixStream::connect(p).ok()) else {
+        return false;
+    };
+    let Ok(request) = serde_json::to_string(&("desktop_open", paths)) else {
+        return false;
+    };
+    writeln!(stream, "{request}").is_ok()
+}
+
 /// One connection carries one call: a line in, a line out.
 fn answer(app: &AppHandle<App>, mut stream: UnixStream) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line)?;
     let (name, args): (String, Value) = serde_json::from_str(&line)?;
+    #[cfg(target_os = "linux")]
+    if name == "desktop_open" {
+        let paths: Vec<PathBuf> = serde_json::from_value(args)?;
+        app.update(move |app, tx| app.open_paths(&paths, tx));
+        return Ok(());
+    }
     let (send, reply) = mpsc::channel();
     app.update(move |app, tx| {
         send.send(agent::call(app, &name, args, tx)).ok();
