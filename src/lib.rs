@@ -67,7 +67,7 @@ fn leave(s: &mut App, tx: &mut Tx) {
 #[cfg(not(target_arch = "wasm32"))]
 fn menus() -> Vec<MenuItem<App>> {
     macro_rules! item {
-        ($menu:literal, $title:literal, $id:literal) => {
+        ($menu:literal, $title:expr, $id:literal) => {
             MenuItem::new($title, |s: &mut App, tx: &mut Tx| {
                 s.command($id, tx);
             })
@@ -88,7 +88,15 @@ fn menus() -> Vec<MenuItem<App>> {
         item!("File", "Export CSV…", "export", "cmd+shift+e"),
         MenuItem::separator().menu("File"),
         item!("File", "Keep Tables in Folder…", "folder"),
-        item!("File", "Connect Claude or ChatGPT…", "agents"),
+        item!(
+            "File",
+            if cfg!(target_os = "linux") {
+                "Connect Codex…"
+            } else {
+                "Connect Claude or ChatGPT…"
+            },
+            "agents"
+        ),
         item!("Format", "Bold", "bold", "cmd+b"),
         item!("Format", "Italic", "italic", "cmd+i"),
         MenuItem::separator().menu("Format"),

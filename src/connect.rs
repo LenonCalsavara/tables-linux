@@ -26,6 +26,7 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
+            Self::ChatGpt if cfg!(target_os = "linux") => "Codex",
             Self::ChatGpt => "ChatGPT",
         }
     }
@@ -33,6 +34,7 @@ impl Kind {
     pub fn about(self) -> &'static str {
         match self {
             Self::Claude => "Not connected",
+            Self::ChatGpt if cfg!(target_os = "linux") => "Not connected",
             Self::ChatGpt => "Also connects Codex",
         }
     }
@@ -109,7 +111,10 @@ impl Kind {
                 if let Some(exe) = exe {
                     let server = servers.entry(NAME).or_insert_with(toml_edit::table);
                     let server = server.as_table_like_mut().ok_or_else(odd)?;
-                    self.check_ours(server.get("command").and_then(Item::as_str))?;
+                    let previous = server.get("command").and_then(Item::as_str);
+                    if previous != Some(exe) {
+                        self.check_ours(previous)?;
+                    }
                     server.insert("command", value(exe));
                     server.insert("args", value(Array::from_iter(["mcp"])));
                     server.remove("enabled");
@@ -173,6 +178,21 @@ pub struct Connect {
     /// This program, as the apps are to start it.
     exe: PathBuf,
     icons: Option<ImageCache>,
+    codex_home: Option<PathBuf>,
+}
+
+/// Keep the persistent launcher path when running from a temporary AppImage mount.
+pub fn executable(exe: PathBuf) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if let Some(path) = std::env::var_os("APPIMAGE").map(PathBuf::from)
+        && path.is_absolute()
+        && path.is_file()
+        && path.extension().is_some_and(|e| e == "AppImage")
+        && std::env::var_os("APPDIR").is_some_and(|dir| exe.starts_with(PathBuf::from(dir)))
+    {
+        return path;
+    }
+    exe
 }
 
 /// Looks for the apps once the window is up.
@@ -182,8 +202,19 @@ pub fn start(app: AppHandle<App>) {
     };
     let redraw = app.clone();
     app.update(move |app, _| {
+        #[cfg(target_os = "linux")]
+        let apps = Vec::new();
+        #[cfg(not(target_os = "linux"))]
         let apps = vec!["/Applications".into(), home.join("Applications")];
+        let exe = executable(exe);
         app.connect = Connect::new(home, apps, exe);
+        #[cfg(target_os = "linux")]
+        if let Some(path) = std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            app.connect.codex_home = Some(path);
+        }
         app.connect.icons = Some(ImageCache::new(Arc::new(move || redraw.update(|_, _| {}))));
         app.connect.look();
     });
@@ -199,9 +230,33 @@ impl Connect {
         }
     }
 
+    fn settings(&self, kind: Kind) -> PathBuf {
+        if kind == Kind::ChatGpt
+            && let Some(dir) = &self.codex_home
+        {
+            return dir.join("config.toml");
+        }
+        kind.settings(&self.home)
+    }
+
     /// Finds the apps, and whether each has Tables now.
     pub fn look(&mut self) {
         let before = std::mem::take(&mut self.agents);
+        #[cfg(target_os = "linux")]
+        if self.apps.is_empty() {
+            let kind = Kind::ChatGpt;
+            let path = self.settings(kind);
+            if path.is_file() {
+                self.agents.push(Agent {
+                    kind,
+                    icon: None,
+                    state: read(&path)
+                        .and_then(|text| kind.is_connected(&text, &self.exe.to_string_lossy())),
+                    changed: before.iter().any(|a| a.kind == kind && a.changed),
+                });
+            }
+            return;
+        }
         for kind in [Kind::Claude, Kind::ChatGpt] {
             let bundle = (self.apps.iter())
                 .map(|dir| dir.join(kind.name()).with_extension("app"))
@@ -237,7 +292,7 @@ impl Connect {
         if on {
             check_installed(&exe)?;
         }
-        let path = kind.settings(&self.home);
+        let path = self.settings(kind);
         let text = kind.edit(&read(&path)?, on.then_some(&*exe))?;
         replace(&path, &text).map_err(|e| format!("Couldn’t save its settings: {e}"))
     }
@@ -339,4 +394,29 @@ mod tests {
         assert!(Kind::ChatGpt.edit("mcp_servers = 3", Some(EXE)).is_err());
         assert!(Kind::ChatGpt.edit("a = = 1", Some(EXE)).is_err());
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn linux_connects_codex_in_a_custom_directory() {
+    let root = std::env::temp_dir().join(format!("tables-codex-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut connect = Connect::new(root.clone(), vec![], "/usr/bin/tables".into());
+    connect.codex_home = Some(root.clone());
+    connect.look();
+    assert!(connect.agents.is_empty());
+    let config = root.join("config.toml");
+    fs::write(&config, "model = 'test'\n").unwrap();
+    connect.look();
+    assert_eq!(connect.agents[0].kind.name(), "Codex");
+    connect.set(Kind::ChatGpt, true);
+    assert!(connect.agents[0].is_connected());
+    connect.set(Kind::ChatGpt, false);
+    assert_eq!(connect.agents[0].state, Ok(false));
+    assert!(
+        fs::read_to_string(&config)
+            .unwrap()
+            .contains("model = 'test'")
+    );
+    fs::remove_dir_all(root).unwrap();
 }

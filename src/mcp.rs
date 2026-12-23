@@ -184,7 +184,7 @@ fn forward(name: &str, args: &Value) -> Result<Value, String> {
 
 /// Opens the app behind the window in use, and waits until it takes calls.
 fn launch(socket: &Path) -> io::Result<UnixStream> {
-    let exe = std::env::current_exe()?.canonicalize()?;
+    let exe = crate::connect::executable(std::env::current_exe()?.canonicalize()?);
     let bundle = exe
         .ancestors()
         .find(|p| p.extension().is_some_and(|e| e == "app"));

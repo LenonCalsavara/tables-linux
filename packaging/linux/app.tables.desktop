@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Tables
+Comment=Create spreadsheets and import CSV files
+Comment[pt_BR]=Crie planilhas e importe arquivos CSV
+Exec=tables
+Icon=app.tables
+Terminal=false
+Categories=Office;Spreadsheet;
+StartupWMClass=app.tables

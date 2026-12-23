@@ -1158,7 +1158,12 @@ fn agents(app: &App, t: &Theme, hair: f32) -> El {
         .child(el().w_full().h(hair).fill(t.edge));
     if app.connect.agents.is_empty() {
         list = list.child(line(
-            "Install the Claude or ChatGPT desktop app to connect it here.".into(),
+            if cfg!(target_os = "linux") {
+                "Set up Codex first or run codex mcp add tables -- tables mcp."
+            } else {
+                "Install the Claude or ChatGPT desktop app to connect it here."
+            }
+            .into(),
             t.muted,
         ));
     }
@@ -1214,7 +1219,11 @@ fn agents(app: &App, t: &Theme, hair: f32) -> El {
     panel(t)
         .key("agents-panel")
         .role("dialog")
-        .label("Connect Claude or ChatGPT")
+        .label(if cfg!(target_os = "linux") {
+            "Connect Codex"
+        } else {
+            "Connect Claude or ChatGPT"
+        })
         .anchored("agents", Side::Top, Align::Start, 6.0)
         .on_escape(|s: &mut App, _| s.popover = None)
         .child(list)

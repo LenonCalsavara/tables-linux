@@ -1,41 +1,50 @@
-## Tables
+# Tables for Linux
 
-Tables is a minimal, native spreadsheet app for macOS. It's like Apple Notes for Excel.
+An unofficial Linux port of [Tables by Taylor Otwell](https://github.com/taylorotwell/tables), a small spreadsheet built with Rust and [Rune](https://github.com/anomalyco/rune). This branch keeps the upstream spreadsheet engine and file format. It adds Linux desktop packaging, CSV shortcuts, folder discovery and Codex integration.
 
-- Over 100 of the functions you already know, from `SUM` and `IF` to `XLOOKUP`.
-- Currency, percent and date formats, text styles, and cell colors.
-- Sorting, filling, and undo.
-- CSV import and export.
-- Tables kept on your Mac, or in Dropbox, iCloud Drive or any other folder you choose.
-- A built-in MCP server, so you can modify tables from Claude or ChatGPT.
+> **Licensing and removal notice**
+>
+> This independent project has no affiliation with or endorsement from Taylor Otwell or Laravel. The upstream repository at [f5bf991](https://github.com/taylorotwell/tables/tree/f5bf991) did not specify a license. All rights to the original code and assets remain with their respective owners. This notice grants no rights to redistribute them.
+>
+> If Taylor Otwell or another rights holder requests removal, we will take down this fork and its distributed builds promptly. If upstream adds or changes its license, we will suspend distribution, review the terms and remove any material we cannot distribute under those terms. Please contact the fork maintainer through GitHub for removal requests.
 
-Tables is written in Rust with [Rune](https://github.com/anomalyco/rune).
+## Run locally
 
-<p align="center">
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="assets/screenshot-dark.png">
-<img src="assets/screenshot-light.png" width="750" alt="Tables showing a monthly budget">
-</picture>
-</p>
+Use a Linux desktop with Vulkan support, Wayland or X11, Rust 1.99.1 and a C linker. A desktop portal provides file dialogs. The app supports formulas, formatting, CSV import and export, undo and recently deleted tables.
 
-## Installing Tables
-
-[Download Tables](https://github.com/taylorotwell/tables/releases/latest/download/Tables.zip), unzip it, and move it to your Applications folder. It requires a Mac with Apple silicon.
-
-## Connecting Your Agents
-
-Tables speaks [MCP](https://modelcontextprotocol.io), so an agent can read, create and edit your tables while you watch. Command-Z takes back an agent's edits one step at a time, and agents can't delete a table.
-
-To add Tables to Claude Code:
-
-```bash
-claude mcp add --scope user tables -- /Applications/Tables.app/Contents/MacOS/Tables mcp
+```sh
+cargo test --locked
+cargo run --release --locked
 ```
 
-To add Tables to Codex:
+Use Ctrl+O to import CSV, Ctrl+Shift+E to export and Ctrl+Z to undo. Select a folder in the sidebar for file sync. Tables detects common folders such as Dropbox and Nextcloud. Use a separate sync client to transfer files between machines. Local settings follow XDG_CONFIG_HOME and default to ~/.config/app.tables.
 
-```bash
-codex mcp add tables -- /Applications/Tables.app/Contents/MacOS/Tables mcp
+## Build local packages
+
+On Ubuntu, install build-essential, curl, git, ca-certificates, desktop-file-utils, dpkg-dev, xz-utils and squashfs-tools alongside Rust. Run on the target architecture (x86_64 or aarch64). The packaging script downloads a SHA-256 pinned AppImage runtime. Set APPIMAGE_RUNTIME to a matching local runtime for offline packaging. If the upstream continuous release changes, verify the new runtime before updating its digest.
+
+```sh
+scripts/linux.sh
+(cd dist && sha256sum -c "SHA256SUMS-$(uname -m)")
 ```
 
-Then ask for something like "Make a table comparing these three quotes". Tables opens by itself if it is closed.
+Run the AppImage directly or install the Debian package. Both use the build host's glibc ABI. The local Ubuntu 25.10 x86_64 build needs glibc 2.39 or newer. For older systems build locally. No automatic updater runs on Linux.
+
+```sh
+./dist/Tables-0.1.3-x86_64.AppImage
+# Without FUSE
+APPIMAGE_EXTRACT_AND_RUN=1 ./dist/Tables-0.1.3-x86_64.AppImage
+# Debian package
+sudo apt install ./dist/tables-linux_0.1.3-1_amd64.deb
+```
+
+## Connect an agent
+
+Connected clients can read and modify tables. The sidebar offers Codex when its config.toml exists in CODEX_HOME or ~/.codex. Alternatively, after installing the Debian package, run one of these commands. For AppImage use its permanent absolute path in place of the executable /usr/bin/tables.
+
+```sh
+codex mcp add tables -- /usr/bin/tables mcp
+claude mcp add --scope user tables -- /usr/bin/tables mcp
+```
+
+For macOS see [upstream](https://github.com/taylorotwell/tables).

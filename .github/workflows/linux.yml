@@ -1,0 +1,28 @@
+name: Linux
+on:
+  push:
+    branches: [linux]
+  pull_request:
+    branches: [linux]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y desktop-file-utils squashfs-tools
+      - run: cargo test --locked
+      - run: scripts/linux.sh
+      - run: |
+          cd dist
+          sha256sum -c "SHA256SUMS-$(uname -m)"
+          echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | APPIMAGE_EXTRACT_AND_RUN=1 ./Tables-*.AppImage mcp | grep '"result"'

@@ -404,6 +404,33 @@ fn drives() -> Vec<(String, PathBuf)> {
     let Some(home) = std::env::home_dir() else {
         return Vec::new();
     };
+    #[cfg(target_os = "linux")]
+    {
+        return linux_drives(&home);
+    }
+    #[cfg(not(target_os = "linux"))]
+    mac_drives(&home)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_drives(home: &Path) -> Vec<(String, PathBuf)> {
+    [
+        "Dropbox",
+        "Google Drive",
+        "GoogleDrive",
+        "Nextcloud",
+        "OneDrive",
+        "Seafile",
+        "Sync",
+    ]
+    .into_iter()
+    .map(|name| (service(name), home.join(name)))
+    .filter(|(_, path)| path.is_dir())
+    .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mac_drives(home: &Path) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
     if icloud.is_dir() {
@@ -642,7 +669,17 @@ impl App {
     }
 
     pub fn place(&self) -> String {
-        (self.link.dir.as_deref()).map_or_else(|| "On This Mac".into(), place)
+        (self.link.dir.as_deref()).map_or_else(
+            || {
+                if cfg!(target_os = "linux") {
+                    "On This Computer"
+                } else {
+                    "On This Mac"
+                }
+                .into()
+            },
+            place,
+        )
     }
 
     pub fn place_menu(&self) -> PopupMenu {
@@ -650,7 +687,17 @@ impl App {
         let within = |root: &Path| here.is_some_and(|dir| dir.starts_with(root));
         let drives = drives();
         let mut menu = PopupMenu::new()
-            .item(PopupItem::new("local", "On This Mac Only").checked(here.is_none()))
+            .item(
+                PopupItem::new(
+                    "local",
+                    if cfg!(target_os = "linux") {
+                        "On This Computer Only"
+                    } else {
+                        "On This Mac Only"
+                    },
+                )
+                .checked(here.is_none()),
+            )
             .separator();
         for (name, root) in &drives {
             let id = format!("drive:{}", root.display());
@@ -986,4 +1033,18 @@ mod tests {
         );
         assert_eq!(at("/Users/t/Dropbox (Work)/Tables"), "Dropbox (Work)");
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn linux_only_offers_existing_drive_directories() {
+    let root = std::env::temp_dir().join(format!("tables-drives-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(root.join("Nextcloud")).unwrap();
+    std::fs::write(root.join("Dropbox"), "").unwrap();
+    assert_eq!(
+        linux_drives(&root),
+        vec![("Nextcloud".into(), root.join("Nextcloud"))]
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }
